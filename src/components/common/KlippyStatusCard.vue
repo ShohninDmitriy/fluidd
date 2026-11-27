@@ -27,7 +27,7 @@
                 type="error"
                 class="ma-0"
               >
-                <span v-safe-html="$t('app.general.error.printer_powered_off')" />
+                <span class="text-pre-wrap">{{ $t('app.general.error.printer_powered_off') }}</span>
               </v-alert>
             </v-col>
             <v-col
@@ -40,7 +40,7 @@
                 type="error"
                 class="ma-0"
               >
-                <span v-safe-html="klippyStateMessage" />
+                <span class="text-pre-wrap">{{ klippyStateMessage }}</span>
               </v-alert>
             </v-col>
             <v-col
@@ -61,6 +61,5 @@ import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 
 @Component({})
-export default class KlippyStatusCard extends Mixins(StateMixin) {
-}
+export default class KlippyStatusCard extends Mixins(StateMixin) {}
 </script>

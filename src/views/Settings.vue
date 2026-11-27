@@ -25,6 +25,7 @@
         <mmu-settings v-if="supportsMmu" />
         <spoolman-settings v-if="supportsSpoolman" />
         <version-settings v-if="supportsVersions" />
+        <firmware-settings v-if="supportsFirmware" />
       </div>
     </v-col>
   </v-row>
@@ -34,21 +35,22 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 
-import MacroSettings from '@/components/settings/macros/MacroSettings.vue'
-import GeneralSettings from '@/components/settings/GeneralSettings.vue'
-import PresetSettings from '@/components/settings/presets/PresetSettings.vue'
-import CameraSettings from '@/components/settings/cameras/CameraSettings.vue'
-import ToolheadSettings from '@/components/settings/ToolheadSettings.vue'
-import ThemeSettings from '@/components/settings/ThemeSettings.vue'
-import VersionSettings from '@/components/settings/VersionSettings.vue'
-import GcodePreviewSettings from '@/components/settings/GcodePreviewSettings.vue'
 import AuthSettings from '@/components/settings/auth/AuthSettings.vue'
+import CameraSettings from '@/components/settings/cameras/CameraSettings.vue'
 import ConsoleSettings from '@/components/settings/console/ConsoleSettings.vue'
 import FileBrowserSettings from '@/components/settings/FileBrowserSettings.vue'
 import FileEditorSettings from '@/components/settings/FileEditorSettings.vue'
-import TimelapseSettings from '@/components/settings/timelapse/TimelapseSettings.vue'
-import SpoolmanSettings from '@/components/settings/SpoolmanSettings.vue'
+import FirmwareSettings from '@/components/settings/FirmwareSettings.vue'
+import GcodePreviewSettings from '@/components/settings/GcodePreviewSettings.vue'
+import GeneralSettings from '@/components/settings/GeneralSettings.vue'
+import MacroSettings from '@/components/settings/macros/MacroSettings.vue'
 import MmuSettings from '@/components/settings/MmuSettings.vue'
+import PresetSettings from '@/components/settings/presets/PresetSettings.vue'
+import SpoolmanSettings from '@/components/settings/SpoolmanSettings.vue'
+import ThemeSettings from '@/components/settings/ThemeSettings.vue'
+import TimelapseSettings from '@/components/settings/timelapse/TimelapseSettings.vue'
+import ToolheadSettings from '@/components/settings/ToolheadSettings.vue'
+import VersionSettings from '@/components/settings/VersionSettings.vue'
 import WarningsSettings from '@/components/settings/WarningsSettings.vue'
 
 @Component({
@@ -63,6 +65,7 @@ import WarningsSettings from '@/components/settings/WarningsSettings.vue'
     ToolheadSettings,
     ThemeSettings,
     VersionSettings,
+    FirmwareSettings,
     GcodePreviewSettings,
     AuthSettings,
     ConsoleSettings,
@@ -72,23 +75,27 @@ import WarningsSettings from '@/components/settings/WarningsSettings.vue'
   }
 })
 export default class Settings extends Mixins(StateMixin) {
-  get supportsVersions (): boolean {
+  get supportsVersions(): boolean {
     return this.$typedGetters['server/componentSupport']('update_manager')
   }
 
-  get supportsAuth (): boolean {
+  get supportsFirmware(): boolean {
+    return this.$typedGetters['firmware/isAvailable']
+  }
+
+  get supportsAuth(): boolean {
     return this.$typedGetters['server/componentSupport']('authorization')
   }
 
-  get supportsTimelapse (): boolean {
+  get supportsTimelapse(): boolean {
     return this.$typedGetters['server/componentSupport']('timelapse')
   }
 
-  get supportsSpoolman (): boolean {
+  get supportsSpoolman(): boolean {
     return this.$typedGetters['server/componentSupport']('spoolman')
   }
 
-  get supportsMmu (): boolean {
+  get supportsMmu(): boolean {
     return this.$typedState.printer.printer.mmu != null
   }
 }

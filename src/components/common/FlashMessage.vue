@@ -8,7 +8,7 @@
     top
     centered
   >
-    <span v-safe-html="text" />
+    <span class="text-pre-wrap">{{ text }}</span>
 
     <template #action="{ attrs }">
       <app-btn
@@ -44,8 +44,8 @@ export default class FlashMessage extends Vue {
 </script>
 
 <style lang="scss" scoped>
-  :deep(.v-snack__wrapper .v-snack__content) {
-    overflow: hidden;
-    overflow-wrap: break-word;
-  }
+:deep(.v-snack__wrapper .v-snack__content) {
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
 </style>

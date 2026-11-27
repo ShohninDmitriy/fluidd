@@ -15,6 +15,7 @@
           v-for="(warning, index) in printerWarnings"
           :key="index"
           v-safe-html="linkExternalUrls(warning)"
+          class="text-pre-wrap"
         />
       </ul>
     </template>
@@ -28,6 +29,7 @@
           v-for="(warning, index) in klipperWarnings"
           :key="index"
           v-safe-html="linkExternalUrls(warning.message)"
+          class="text-pre-wrap"
         />
       </ul>
     </template>
@@ -41,6 +43,7 @@
           v-for="(failedComponent, index) in moonrakerFailedComponents"
           :key="index"
           v-safe-html="linkExternalUrls(failedComponent)"
+          class="text-pre-wrap"
         />
       </ul>
     </template>
@@ -54,6 +57,7 @@
           v-for="(warning, index) in moonrakerWarnings"
           :key="index"
           v-safe-html="linkExternalUrls(warning)"
+          class="text-pre-wrap"
         />
       </ul>
     </template>
@@ -69,51 +73,51 @@
 
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
-import StateMixin from '@/mixins/state'
 import { Globals } from '@/globals'
-import linkExternalUrls from '@/util/link-external-urls'
+import StateMixin from '@/mixins/state'
+import { linkExternalUrls } from '@/util/html-helpers'
 
 @Component({
   components: {}
 })
 export default class AppWarnings extends Mixins(StateMixin) {
-  get docsUrl () {
+  get docsUrl() {
     return Globals.DOCS_REQUIRED_CONFIGURATION
   }
 
-  get moonrakerDocsUrl () {
+  get moonrakerDocsUrl() {
     return Globals.DOCS_MOONRAKER_COMPONENTS
   }
 
-  get printerWarningsTxt () {
+  get printerWarningsTxt() {
     return this.$t('app.general.error.app_setup_link', {
       url: this.docsUrl
     })
   }
 
-  get moonrakerFailedComponentsTxt () {
+  get moonrakerFailedComponentsTxt() {
     return this.$t('app.general.error.components_config', {
       url: this.moonrakerDocsUrl
     })
   }
 
-  get appName () {
+  get appName() {
     return Globals.APP_NAME
   }
 
-  get printerWarnings (): string[] {
+  get printerWarnings(): string[] {
     return this.$typedGetters['printer/getPrinterWarnings']
   }
 
-  get klipperWarnings (): Klipper.ConfigFileWarningState[] {
+  get klipperWarnings(): Klipper.ConfigFileWarningState[] {
     return this.$typedGetters['printer/getKlipperWarnings']
   }
 
-  get moonrakerFailedComponents (): string[] {
+  get moonrakerFailedComponents(): string[] {
     return this.$typedGetters['printer/getMoonrakerFailedComponents']
   }
 
-  get moonrakerWarnings (): string[] {
+  get moonrakerWarnings(): string[] {
     return this.$typedGetters['printer/getMoonrakerWarnings']
   }
 

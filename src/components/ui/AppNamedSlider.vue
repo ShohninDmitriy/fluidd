@@ -4,52 +4,48 @@
     class="flex"
     @submit.prevent
   >
-    <v-row no-gutters>
-      <!-- Label -->
-      <v-col
-        v-safe-html="label"
-        cols="12"
-        sm="5"
-        align-self="center"
-        class="text-body-1"
-        :class="{ 'text--disabled': disabled }"
-      />
+    <app-named-container
+      :label="label"
+      :disabled="disabled"
+    >
+      <template
+        v-if="$scopedSlots.label"
+        #label
+      >
+        <slot name="label" />
+      </template>
 
       <!-- Current value -->
-      <v-col>
-        <v-text-field
-          v-model="currentValue"
-          :rules="textRules"
-          :disabled="disabled || loading"
-          :step="step"
-          class="v-input--text-right"
-          type="number"
-          dense
-          single-line
-          outlined
-          hide-details
-          v-bind="$attrs"
-          @focus="handleFocus"
-          @blur="handleBlur"
-          @keyup.enter.exact="handleSubmit(+currentValue)"
-        >
-          <template #prepend>
-            <app-btn
-              v-if="resetValue !== undefined"
-              :disabled="disabled || loading"
-              style="margin-top: -4px;"
-              icon
-              small
-              @click="handleReset"
-            >
-              <v-icon small>
-                $reset
-              </v-icon>
-            </app-btn>
-          </template>
-        </v-text-field>
-      </v-col>
-    </v-row>
+      <v-text-field
+        v-model="currentValue"
+        :rules="textRules"
+        :disabled="disabled || loading"
+        :step="step"
+        class="v-input--text-right"
+        type="number"
+        dense
+        single-line
+        outlined
+        hide-details
+        v-bind="$attrs"
+        @focus="handleFocus"
+        @blur="handleBlur"
+        @keyup.enter.exact="handleSubmit(+currentValue)"
+      >
+        <template #prepend>
+          <app-btn
+            v-if="resetValue !== undefined"
+            :disabled="disabled || loading"
+            style="margin-top: -4px"
+            icon
+            small
+            @click="handleReset"
+          >
+            <v-icon small> $reset </v-icon>
+          </app-btn>
+        </template>
+      </v-text-field>
+    </app-named-container>
 
     <v-slider
       v-model="sliderValue"
@@ -95,8 +91,8 @@ export default class AppNamedSlider extends Vue {
   @Prop({ type: Number })
   readonly resetValue?: number
 
-  @Prop({ type: String, required: true })
-  readonly label!: string
+  @Prop({ type: String })
+  readonly label?: string
 
   @Prop({ type: Array })
   readonly rules?: InputValidationRules[]
@@ -126,14 +122,14 @@ export default class AppNamedSlider extends Vue {
   readonly form!: VForm
 
   @Watch('value')
-  onValue (value: number) {
+  onValue(value: number) {
     if (!this.hasFocus) {
       this.currentValue = value.toString()
     }
   }
 
   @Watch('currentValue')
-  onCurrentValue (value: string) {
+  onCurrentValue(value: string) {
     const valueAsNumber = +value
 
     if (!Number.isNaN(valueAsNumber)) {
@@ -143,7 +139,7 @@ export default class AppNamedSlider extends Vue {
   }
 
   @Watch('sliderValue')
-  onSliderValue (value: number) {
+  onSliderValue(value: number) {
     if (!this.hasFocus) {
       this.currentValue = value.toString()
     }
@@ -151,12 +147,12 @@ export default class AppNamedSlider extends Vue {
   }
 
   @Watch('locked')
-  onLocked (value: boolean) {
+  onLocked(value: boolean) {
     this.internalLocked = value
   }
 
   @Watch('max')
-  onMax () {
+  onMax() {
     this.checkOverride(this.sliderValue)
   }
 
@@ -167,23 +163,21 @@ export default class AppNamedSlider extends Vue {
   overridden = false
   hasFocus = false
 
-  get textRules () {
+  get textRules() {
     // Apply a min and max rule as per the slider.
     const rules = [
-      ...this.rules || [],
+      ...(this.rules || []),
       this.$rules.required,
       this.$rules.numberValid,
       this.$rules.numberGreaterThanOrEqual(this.min)
     ]
     if (!this.overridable) {
-      rules.push(
-        this.$rules.numberLessThanOrEqual(this.max)
-      )
+      rules.push(this.$rules.numberLessThanOrEqual(this.max))
     }
     return rules
   }
 
-  checkOverride (value: number) {
+  checkOverride(value: number) {
     if (value > this.max && this.overridable) {
       // This is overridable, and the user wants to increase
       // past the given max. So, disable the slider - and let it be.
@@ -197,7 +191,7 @@ export default class AppNamedSlider extends Vue {
     }
   }
 
-  submitValue (value: number) {
+  submitValue(value: number) {
     if (this.form.validate()) {
       this.currentValue = value.toString()
 
@@ -207,7 +201,7 @@ export default class AppNamedSlider extends Vue {
     }
   }
 
-  handleReset () {
+  handleReset() {
     if (this.resetValue !== undefined) {
       this.$emit('change', this.resetValue)
 
@@ -215,7 +209,7 @@ export default class AppNamedSlider extends Vue {
     }
   }
 
-  handleFocus (event: FocusEvent) {
+  handleFocus(event: FocusEvent) {
     this.hasFocus = true
 
     if (event.target instanceof HTMLInputElement) {
@@ -223,7 +217,7 @@ export default class AppNamedSlider extends Vue {
     }
   }
 
-  handleBlur () {
+  handleBlur() {
     if (this.hasFocus) {
       this.$emit('change', this.currentValue)
 
@@ -233,26 +227,26 @@ export default class AppNamedSlider extends Vue {
     }
   }
 
-  handleSubmit (value: number) {
+  handleSubmit(value: number) {
     this.submitValue(value)
   }
 
-  handleStart (value: number) {
+  handleStart(value: number) {
     this.hasFocus = false
     this.$emit('start', value)
   }
 
-  handleEnd (value: number) {
+  handleEnd(value: number) {
     this.$emit('end', value)
   }
 
-  handleChange (value: number) {
+  handleChange(value: number) {
     this.$emit('change', value)
 
     this.submitValue(value)
   }
 
-  created () {
+  created() {
     this.currentValue = this.inputValue.toString()
     this.sliderValue = this.inputValue
     this.internalLocked = this.locked

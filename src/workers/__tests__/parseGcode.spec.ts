@@ -1,21 +1,27 @@
-import parseGcode from '../parseGcode'
 import { ExtrusionRole, MoveFlags } from '@/store/gcodePreview/types'
+import parseGcode from '../parseGcode'
 
 // a trailing newline is required; the reader only emits complete lines
 const encode = (lines: readonly string[]) => new TextEncoder().encode(`${lines.join('\n')}\n`)
 
-const parse = async (lines: readonly string[], onProgress: (filePosition: number) => void = () => {}) => {
+const parse = async (
+  lines: readonly string[],
+  onProgress: (filePosition: number) => void = () => {}
+) => {
   const encoded = encode(lines)
 
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-    ok: true,
-    body: new ReadableStream<Uint8Array>({
-      start (controller) {
-        controller.enqueue(encoded)
-        controller.close()
-      }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({
+      ok: true,
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoded)
+          controller.close()
+        }
+      })
     })
-  }))
+  )
 
   return parseGcode('test.gcode', encoded.length, onProgress)
 }
@@ -26,16 +32,22 @@ describe('parseGcode', () => {
   })
 
   it('parses moves into a columnar store', async () => {
-    const { moves } = await parse([
-      'G28',
-      'G1 Z0.2',
-      'G1 X5 Y5',
-      'G1 X10 E1'
-    ])
+    const { moves } = await parse(['G28', 'G1 Z0.2', 'G1 X5 Y5', 'G1 X10 E1'])
 
     expect(moves.length).toBe(4)
 
-    for (const column of [moves.x, moves.y, moves.z, moves.tool, moves.flags, moves.role, moves.speed, moves.fan, moves.filePosition]) {
+    for (const column of [
+      moves.x,
+      moves.y,
+      moves.z,
+      moves.tool,
+      moves.flags,
+      moves.role,
+      moves.speed,
+      moves.fan,
+      moves.temp,
+      moves.filePosition
+    ]) {
       expect(column).toHaveLength(moves.length)
     }
 
@@ -45,29 +57,19 @@ describe('parseGcode', () => {
   })
 
   it('forward fills positions across moves', async () => {
-    const { moves } = await parse([
-      'G1 X5 Y5',
-      'G1 X10',
-      'G1 Y20'
-    ])
+    const { moves } = await parse(['G1 X5 Y5', 'G1 X10', 'G1 Y20'])
 
     expect([...moves.x]).toEqual([5, 10, 10])
     expect([...moves.y]).toEqual([5, 5, 20])
   })
 
   it('packs move flags', async () => {
-    const { moves } = await parse([
-      'G17',
-      'G1 X10 Y10 E1',
-      'G10',
-      'G11',
-      'G2 X20 Y10 I5 J0 E2'
-    ])
+    const { moves } = await parse(['G17', 'G1 X10 Y10 E1', 'G10', 'G11', 'G2 X20 Y10 I5 J0 E2'])
 
     expect(moves.length).toBe(4)
     expect(moves.flags[0]).toBe(MoveFlags.Extruding)
     expect(moves.flags[1]).toBe(MoveFlags.Retracting)
-    expect(moves.flags[2]).toBe(MoveFlags.Extruding)
+    expect(moves.flags[2]).toBe(0)
     expect(moves.flags[3]).toBe(MoveFlags.Extruding | MoveFlags.Arc | MoveFlags.Clockwise)
 
     expect(moves.i).toHaveLength(4)
@@ -75,12 +77,7 @@ describe('parseGcode', () => {
   })
 
   it('records strictly increasing file positions', async () => {
-    const { moves } = await parse([
-      'G1 X1',
-      'G1 X2',
-      'G1 X3',
-      'G1 X4'
-    ])
+    const { moves } = await parse(['G1 X1', 'G1 X2', 'G1 X3', 'G1 X4'])
 
     for (let index = 1; index < moves.length; index++) {
       expect(moves.filePosition[index]).toBeGreaterThan(moves.filePosition[index - 1])
@@ -123,12 +120,7 @@ describe('parseGcode', () => {
   })
 
   it('collects tools in sorted order', async () => {
-    const { moves, tools } = await parse([
-      'T1',
-      'G1 X10 E1',
-      'T0',
-      'G1 X20 E2'
-    ])
+    const { moves, tools } = await parse(['T1', 'G1 X10 E1', 'T0', 'G1 X20 E2'])
 
     expect(tools).toEqual([0, 1])
     expect([...moves.tool]).toEqual([1, 0])
@@ -139,10 +131,7 @@ describe('parseGcode', () => {
     ['G18', false],
     ['G19', false]
   ])('records an arc only on the xy plane (%s)', async (planeCommand, isArc) => {
-    const { moves } = await parse([
-      planeCommand,
-      'G2 X20 Y10 I5 J0 E1'
-    ])
+    const { moves } = await parse([planeCommand, 'G2 X20 Y10 I5 J0 E1'])
 
     expect((moves.flags[0] & MoveFlags.Arc) !== 0).toBe(isArc)
   })
@@ -162,11 +151,7 @@ describe('parseGcode', () => {
   })
 
   it('returns an empty result for a file with no moves', async () => {
-    const result = await parse([
-      '; a comment',
-      '',
-      'M117 hello'
-    ])
+    const result = await parse(['; a comment', '', 'M117 hello'])
 
     expect(result.moves.length).toBe(0)
     expect(result.layers).toHaveLength(0)
@@ -175,6 +160,7 @@ describe('parseGcode', () => {
     expect(result.roles).toHaveLength(0)
     expect(result.speedRange).toBeNull()
     expect(result.fanRange).toBeNull()
+    expect(result.tempRange).toBeNull()
     expect(result.bounds).toBeNull()
     expect(result.truncated).toBe(false)
   })
@@ -194,25 +180,14 @@ describe('parseGcode', () => {
     ['@AreaBegin "Skirt" 1', ExtrusionRole.Skirt],
     ['TYPE:Something new', ExtrusionRole.None]
   ])('records the role set by ;%s', async (comment, role) => {
-    const { moves, roles } = await parse([
-      `;${comment}`,
-      'G1 X10 E1',
-      'G1 X20 E2'
-    ])
+    const { moves, roles } = await parse([`;${comment}`, 'G1 X10 E1', 'G1 X20 E2'])
 
     expect([...moves.role]).toEqual([role, role])
     expect(roles).toEqual([role])
   })
 
-  it.each([
-    'LAYER_CHANGE',
-    '\'quoted text\''
-  ])('keeps the current role on ;%s', async (comment) => {
-    const { moves } = await parse([
-      ';TYPE:Solid infill',
-      `;${comment}`,
-      'G1 X10 E1'
-    ])
+  it.each(['LAYER_CHANGE', "'quoted text'"])('keeps the current role on ;%s', async comment => {
+    const { moves } = await parse([';TYPE:Solid infill', `;${comment}`, 'G1 X10 E1'])
 
     expect([...moves.role]).toEqual([ExtrusionRole.SolidInfill])
   })
@@ -239,11 +214,7 @@ describe('parseGcode', () => {
   })
 
   it('ignores role comments trailing a command', async () => {
-    const { moves } = await parse([
-      ';TYPE:Solid infill',
-      'G1 X10 E1 ;TYPE:Perimeter',
-      'G1 X20 E2'
-    ])
+    const { moves } = await parse([';TYPE:Solid infill', 'G1 X10 E1 ;TYPE:Perimeter', 'G1 X20 E2'])
 
     expect([...moves.role]).toEqual([ExtrusionRole.SolidInfill, ExtrusionRole.SolidInfill])
   })
@@ -289,5 +260,100 @@ describe('parseGcode', () => {
 
     expect([...moves.fan]).toEqual([0, 127, 127, 255, 0, 255, 0])
     expect(fanRange).toEqual({ min: 0, max: 255, count: 3 })
+  })
+
+  it('keeps E-only moves out of the extrusions and ranges', async () => {
+    const { moves, speedRange } = await parse([
+      'G92 E0',
+      'G1 F200 E3',
+      'G92 E0',
+      'G1 Z5 E1',
+      'G1 F1800 X10 E2'
+    ])
+
+    expect([...moves.flags]).toEqual([0, 0, MoveFlags.Extruding])
+    expect(speedRange).toEqual({ min: 1800, max: 1800, count: 1 })
+  })
+
+  it('records the active extruder temperature from M104 and M109', async () => {
+    const { moves, tempRange } = await parse([
+      'G1 X10 E1',
+      'M104 S200',
+      'G1 X20 E2',
+      'M109 S215.4',
+      'G1 X30 E3',
+      'M104 T1 S180',
+      'G1 X40 E4',
+      'M104 S-1',
+      'G1 X50 E5'
+    ])
+
+    expect([...moves.temp]).toEqual([0, 200, 215, 215, 215])
+    expect(tempRange).toEqual({ min: 0, max: 215, count: 3 })
+  })
+
+  it('records SET_HEATER_TEMPERATURE for extruders only', async () => {
+    const { moves } = await parse([
+      'SET_HEATER_TEMPERATURE HEATER=extruder TARGET=210',
+      'G1 X10 E1',
+      'SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=60',
+      'SET_HEATER_TEMPERATURE HEATER=extruder1 TARGET=230',
+      'G1 X20 E2',
+      'T1',
+      'G1 X30 E3',
+      'SET_HEATER_TEMPERATURE HEATER=extruder1',
+      'G1 X40 E4'
+    ])
+
+    expect([...moves.temp]).toEqual([210, 210, 230, 0])
+  })
+
+  it('tracks temperatures per extruder across tool changes', async () => {
+    const { moves } = await parse([
+      'M104 S200',
+      'M104 T1 S240',
+      'G1 X10 E1',
+      'T1',
+      'G1 X20 E2',
+      'T0',
+      'G1 X30 E3'
+    ])
+
+    expect([...moves.temp]).toEqual([200, 240, 200])
+  })
+
+  it('keeps the temperature on a tool change without one of its own, as MMU lanes share an extruder', async () => {
+    const { moves } = await parse([
+      'M104 S220',
+      'G1 X10 E1',
+      'T3',
+      'G1 X20 E2',
+      'M104 S230',
+      'G1 X30 E3'
+    ])
+
+    expect([...moves.temp]).toEqual([220, 220, 230])
+  })
+
+  it('shares the heater of the previous tool with a tool that has none of its own', async () => {
+    const { moves } = await parse([
+      'M104 S220',
+      'G1 X10 E1',
+      'T3',
+      'SET_HEATER_TEMPERATURE HEATER=extruder TARGET=230',
+      'G1 X20 E2',
+      'M104 S240',
+      'T0',
+      'G1 X30 E3'
+    ])
+
+    expect([...moves.temp]).toEqual([220, 230, 240])
+  })
+
+  it('keeps the temperature across an M600 colour change', async () => {
+    const { moves } = await parse(['M104 S200', 'G1 X10 E1', 'M600', 'G1 X20 E2'])
+
+    expect([...moves.tool]).toEqual([0, 1])
+    expect([...moves.temp]).toEqual([200, 200])
   })
 })

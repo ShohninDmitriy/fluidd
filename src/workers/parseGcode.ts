@@ -1,8 +1,8 @@
+import { split } from 'shlex'
 import type { BBox, Layer, MoveStore, Part, ValueRange } from '@/store/gcodePreview/types'
 import { ExtrusionRole, MoveFlags } from '@/store/gcodePreview/types'
 import decimalRound from '@/util/decimal-round'
 import { parseExtrusionRoleComment } from './gcode-extrusion-roles'
-import { split } from 'shlex'
 
 type PositioningMode = 'relative' | 'absolute'
 
@@ -11,16 +11,18 @@ type ArcPlane = 'xy' | 'xz' | 'yz'
 // axes named by a single G-code line, before positioning mode is applied; every
 // field is required so each construction site keeps the same shape
 interface GcodeMove {
-  x: number | undefined;
-  y: number | undefined;
-  z: number | undefined;
-  e: number | undefined;
-  i: number | undefined;
-  j: number | undefined;
-  r: number | undefined;
+  x: number | undefined
+  y: number | undefined
+  z: number | undefined
+  e: number | undefined
+  i: number | undefined
+  j: number | undefined
+  r: number | undefined
 }
 
 const MAX_TOOL = 255
+
+const isValidTool = (value: number) => Number.isInteger(value) && value >= 0 && value <= MAX_TOOL
 
 // guards against a corrupt or hostile file exhausting memory
 const MAX_MOVES = 20_000_000
@@ -30,7 +32,10 @@ const MAX_POLYGON_POINTS = 10_000
 // file positions are stored in a Uint32Array
 const MAX_FILE_POSITION = 0xffffffff
 
+// Clamp before writing: a Uint16Array write wraps rather than saturates.
 const MAX_SPEED = 0xffff
+
+const MAX_TEMP = 0xffff
 
 // counts like PrusaSlicer's ColorRange: exact up to 2 distinct values
 const updateRange = (range: ValueRange | null, value: number): ValueRange => {
@@ -125,12 +130,10 @@ const parseLine = (line: string) => {
     }
   }
 
-  const clearedLine = trimmedLine
-    .split(';', 1)[0]
+  const clearedLine = trimmedLine.split(';', 1)[0]
 
   if (clearedLine) {
-    const [, gcodeCommand, gcodeCommandArgs = ''] = clearedLine
-      .split(/^([gmt]\d+)\s*/i)
+    const [, gcodeCommand, gcodeCommandArgs = ''] = clearedLine.split(/^([gmt]\d+)\s*/i)
 
     if (gcodeCommand) {
       return {
@@ -140,8 +143,9 @@ const parseLine = (line: string) => {
       }
     }
 
-    const [, macroCommand, macroCommandArgs = ''] = clearedLine
-      .split(/^(SET_PRINT_STATS_INFO|EXCLUDE_OBJECT_DEFINE|SET_RETRACTION)\s+/i)
+    const [, macroCommand, macroCommandArgs = ''] = clearedLine.split(
+      /^(SET_PRINT_STATS_INFO|EXCLUDE_OBJECT_DEFINE|SET_RETRACTION|SET_HEATER_TEMPERATURE)\s+/i
+    )
 
     if (macroCommand) {
       return {
@@ -165,7 +169,7 @@ const arcRadiusToCenterOffset = (
   toY: number,
   r: number | undefined,
   clockwise: boolean
-): { i: number, j: number } | null => {
+): { i: number; j: number } | null => {
   if (r === undefined) {
     return null
   }
@@ -179,7 +183,7 @@ const arcRadiusToCenterOffset = (
   }
 
   const h = Math.sqrt(r * r - (chord * chord) / 4)
-  const sign = ((r < 0) !== clockwise) ? -1 : 1
+  const sign = r < 0 !== clockwise ? -1 : 1
 
   return {
     i: deltaX / 2 + (sign * h * -deltaY) / chord,
@@ -225,15 +229,9 @@ const utf8ByteLength = (str: string) => {
   return bytes
 }
 
-const isPolygonData = (data: unknown): data is [number, number][] => (
+const isPolygonData = (data: unknown): data is [number, number][] =>
   Array.isArray(data) &&
-  data
-    .every(x => (
-      Array.isArray(x) &&
-      x.length === 2 &&
-      x.every(y => typeof y === 'number')
-    ))
-)
+  data.every(x => Array.isArray(x) && x.length === 2 && x.every(y => typeof y === 'number'))
 
 const parseGcode = async (
   url: string,
@@ -260,6 +258,7 @@ const parseGcode = async (
   let moveRole = new Uint8Array(moveCapacity)
   let moveSpeed = new Uint16Array(moveCapacity)
   let moveFan = new Uint8Array(moveCapacity)
+  let moveTemp = new Uint16Array(moveCapacity)
   let moveFilePosition = new Uint32Array(moveCapacity)
   let moveCount = 0
   let lastArcMoveIndex = -1
@@ -270,6 +269,7 @@ const parseGcode = async (
   const roles = new Set<ExtrusionRole>()
   let speedRange: ValueRange | null = null
   let fanRange: ValueRange | null = null
+  let tempRange: ValueRange | null = null
 
   let truncated = false
   let newLayerForNextMove = false
@@ -280,12 +280,15 @@ const parseGcode = async (
     x: 0,
     y: 0,
     z: 0,
-    e: 0,
+    e: 0
   }
   let tool = 0
   let role: ExtrusionRole = ExtrusionRole.None
   let feedrate = 0
   let fan = 0
+  // MMU lanes share a heater
+  const toolHeaters: number[] = [0]
+  const heaterTemps: number[] = []
   let filePosition = 0
   let bounds = createBounds()
   let lastBounds: BBox | null = null
@@ -303,6 +306,24 @@ const parseGcode = async (
     if (f !== undefined && f > 0) {
       feedrate = Math.min(MAX_SPEED, Math.round(f))
     }
+  }
+
+  const setToolTemp = (targetTool: number, value: number) => {
+    if (isValidTool(targetTool) && value >= 0) {
+      const heater = (toolHeaters[targetTool] ??= targetTool)
+
+      heaterTemps[heater] = Math.min(MAX_TEMP, Math.round(value))
+    }
+  }
+
+  const switchTool = (nextTool: number) => {
+    if (!isValidTool(nextTool)) {
+      return
+    }
+
+    toolHeaters[nextTool] ??= toolHeaters[tool]
+    tool = nextTool
+    tools.add(tool)
   }
 
   const handleLine = (line: string) => {
@@ -329,8 +350,7 @@ const parseGcode = async (
 
               if (isPolygonData(data) && data.length <= MAX_POLYGON_POINTS) {
                 const part: Part = {
-                  polygon: data
-                    .map(([x, y]) => ({ x, y }))
+                  polygon: data.map(([x, y]) => ({ x, y }))
                 }
 
                 parts.push(part)
@@ -346,6 +366,11 @@ const parseGcode = async (
           }
           if ('unretract_extra_length' in args) {
             fwretraction.extrudeExtra = +args.unretract_extra_length
+          }
+          break
+        case 'SET_HEATER_TEMPERATURE':
+          if ('heater' in args && /^extruder\d{0,2}$/i.test(args.heater)) {
+            setToolTemp(+args.heater.substring(8), +(args.target ?? 0))
           }
           break
       }
@@ -369,8 +394,13 @@ const parseGcode = async (
           updateFeedrate(f)
 
           if (
-            x !== undefined || y !== undefined || z !== undefined || e !== undefined ||
-            i !== undefined || j !== undefined || r !== undefined
+            x !== undefined ||
+            y !== undefined ||
+            z !== undefined ||
+            e !== undefined ||
+            i !== undefined ||
+            j !== undefined ||
+            r !== undefined
           ) {
             move = { x, y, z, e, i, j, r }
 
@@ -466,27 +496,23 @@ const parseGcode = async (
         case 'M107':
           fan = 0
           break
+        case 'M104':
+        case 'M109':
+          if (args.s !== undefined) {
+            setToolTemp(args.t ?? tool, args.s)
+          }
+          break
         case 'M207':
           fwretraction.length = args.s ?? fwretraction.length
           fwretraction.z = args.z ?? fwretraction.z
           break
         case 'M600':
           tools.add(0)
-          tool = (tool + 1) % 10
-          tools.add(tool)
+          switchTool((tool + 1) % 10)
           break
         default:
           if (command.startsWith('T')) {
-            const requestedTool = +command.substring(1)
-
-            if (
-              Number.isInteger(requestedTool) &&
-              requestedTool >= 0 &&
-              requestedTool <= MAX_TOOL
-            ) {
-              tool = requestedTool
-              tools.add(tool)
-            }
+            switchTool(+command.substring(1))
           }
           break
       }
@@ -496,7 +522,11 @@ const parseGcode = async (
           truncated = true
         } else {
           if (move.e !== undefined) {
-            if (positioningMode === 'absolute' && extrusionMode === 'absolute' && !isSynthesizedMove) {
+            if (
+              positioningMode === 'absolute' &&
+              extrusionMode === 'absolute' &&
+              !isSynthesizedMove
+            ) {
               const extrusionLength = decimalRound(move.e - toolhead.e, 4)
 
               toolhead.e = move.e
@@ -585,8 +615,14 @@ const parseGcode = async (
             isArcMove = false
           }
 
-          toolhead.x = move.x ?? toolhead.x
-          toolhead.y = move.y ?? toolhead.y
+          const nextX = move.x ?? toolhead.x
+          const nextY = move.y ?? toolhead.y
+
+          const isExtruding =
+            extrusion > 0 && (isArcMove || nextX !== toolhead.x || nextY !== toolhead.y)
+
+          toolhead.x = nextX
+          toolhead.y = nextY
           toolhead.z = move.z ?? toolhead.z
 
           if (moveCount === moveCapacity) {
@@ -602,8 +638,11 @@ const parseGcode = async (
             moveRole = growUint8Array(moveRole, moveCapacity)
             moveSpeed = growUint16Array(moveSpeed, moveCapacity)
             moveFan = growUint8Array(moveFan, moveCapacity)
+            moveTemp = growUint16Array(moveTemp, moveCapacity)
             moveFilePosition = growUint32Array(moveFilePosition, moveCapacity)
           }
+
+          const temp = heaterTemps[toolHeaters[tool]] ?? 0
 
           moveX[moveCount] = toolhead.x
           moveY[moveCount] = toolhead.y
@@ -615,22 +654,23 @@ const parseGcode = async (
           moveRole[moveCount] = role
           moveSpeed[moveCount] = feedrate
           moveFan[moveCount] = fan
-          moveFlags[moveCount] = (
-            (extrusion > 0 ? MoveFlags.Extruding : 0) |
+          moveTemp[moveCount] = temp
+          moveFlags[moveCount] =
+            (isExtruding ? MoveFlags.Extruding : 0) |
             (extrusion < 0 ? MoveFlags.Retracting : 0) |
             (isArcMove ? MoveFlags.Arc : 0) |
             (isArcMove && isClockwise ? MoveFlags.Clockwise : 0)
-          )
 
           if (isArcMove) {
             lastArcMoveIndex = moveCount
           }
 
-          if (extrusion > 0) {
+          if (isExtruding) {
             roles.add(role)
 
             speedRange = updateRange(speedRange, feedrate)
             fanRange = updateRange(fanRange, fan)
+            tempRange = updateRange(tempRange, temp)
           }
 
           moveCount++
@@ -724,6 +764,7 @@ const parseGcode = async (
     role: moveRole.slice(0, moveCount),
     speed: moveSpeed.slice(0, moveCount),
     fan: moveFan.slice(0, moveCount),
+    temp: moveTemp.slice(0, moveCount),
     filePosition: moveFilePosition.slice(0, moveCount),
     length: moveCount
   }
@@ -732,15 +773,12 @@ const parseGcode = async (
     moves,
     layers,
     parts,
-    bounds: layers.length > 0
-      ? lastBounds ?? bounds
-      : null,
-    tools: [...tools]
-      .sort((a, b) => a - b),
-    roles: [...roles]
-      .sort((a, b) => a - b),
+    bounds: layers.length > 0 ? (lastBounds ?? bounds) : null,
+    tools: [...tools].sort((a, b) => a - b),
+    roles: [...roles].sort((a, b) => a - b),
     speedRange,
     fanRange,
+    tempRange,
     truncated
   }
 }

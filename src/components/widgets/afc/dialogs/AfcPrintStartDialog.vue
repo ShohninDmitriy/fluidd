@@ -3,7 +3,6 @@
     v-model="open"
     :title="$t('app.afc.PrintStartDialog.Title')"
     width="600"
-    :save-button-text="$t('app.general.btn.print')"
     @save="handlePrint"
   >
     <!-- Thumbnail preview -->
@@ -41,55 +40,88 @@
         :class="{ 'border-top': index > 0 }"
       />
     </v-card-text>
+
+    <template #actions>
+      <app-btn
+        text
+        color="primary"
+        type="button"
+        :disabled="!currentFile || !usedTools.length"
+        @click="handleAutoMap"
+      >
+        {{ $t('app.afc.PrintStartDialog.AutoMap') }}
+      </app-btn>
+
+      <v-spacer />
+
+      <app-btn
+        text
+        color="warning"
+        type="button"
+        @click="open = false"
+      >
+        {{ $t('app.general.btn.cancel') }}
+      </app-btn>
+      <app-btn
+        color="primary"
+        type="submit"
+      >
+        {{ $t('app.general.btn.print') }}
+      </app-btn>
+    </template>
   </app-dialog>
 </template>
 
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
-import StateMixin from '@/mixins/state'
+import { SocketActions } from '@/api/socketActions'
+import { EventBus } from '@/eventBus'
 import AfcMixin from '@/mixins/afc'
 import FilesMixin from '@/mixins/files'
-import { SocketActions } from '@/api/socketActions'
-import getFilePaths from '@/util/get-file-paths'
+import StateMixin from '@/mixins/state'
 import type { AppFileWithMeta } from '@/store/files/types'
+import { autoMap, type AutoMapLane, type AutoMapTool } from '@/util/afc-auto-map'
+import { encodeGcodeParamValue } from '@/util/gcode-helpers'
+import getFilePaths from '@/util/get-file-paths'
+
 @Component({
   components: {
     AfcPrintStartDialogTool: () => import('./AfcPrintStartDialogTool.vue')
   }
 })
 export default class AfcPrintStartDialog extends Mixins(StateMixin, AfcMixin, FilesMixin) {
-  get open (): boolean {
+  get open(): boolean {
     return this.$typedState.afc.dialog.show
   }
 
-  set open (val: boolean) {
+  set open(val: boolean) {
     this.$typedCommit('afc/setDialogState', {
       ...this.$typedState.afc.dialog,
       show: val
     })
   }
 
-  get filename (): string | undefined {
+  get filename(): string | undefined {
     return this.$typedState.afc.dialog.filename
   }
 
-  get currentFile (): AppFileWithMeta | undefined {
+  get currentFile(): AppFileWithMeta | undefined {
     if (!this.filename) return undefined
 
     const { filename, rootPath } = getFilePaths(this.filename, 'gcodes')
     return this.$typedGetters['files/getFile'](rootPath, filename)
   }
 
-  get shortFilename (): string {
+  get shortFilename(): string {
     if (!this.filename) return ''
     return getFilePaths(this.filename, 'gcodes').filename
   }
 
-  get activeSpool () {
+  get activeSpool() {
     return this.$typedGetters['spoolman/getActiveSpool']
   }
 
-  get question (): string {
+  get question(): string {
     if (this.activeSpool) {
       return this.$t('app.afc.PrintStartDialog.QuestionWithSpool', {
         filename: this.shortFilename
@@ -101,19 +133,19 @@ export default class AfcPrintStartDialog extends Mixins(StateMixin, AfcMixin, Fi
     }).toString()
   }
 
-  get thumbnailUrl (): string {
+  get thumbnailUrl(): string {
     if (!this.currentFile || !this.filename) return ''
 
     const { path } = getFilePaths(this.filename, 'gcodes')
     return this.getThumbUrl(this.currentFile, 'gcodes', path, true, this.currentFile.modified)
   }
 
-  get thumbnailWidth (): number {
+  get thumbnailWidth(): number {
     const thumb = this.currentFile?.thumbnails?.reduce((a, b) => (a.size > b.size ? a : b))
     return thumb?.width ?? 400
   }
 
-  get usedTools (): number[] {
+  get usedTools(): number[] {
     const filamentWeights: number[] = this.currentFile?.filament_weights ?? []
 
     return filamentWeights.reduce<number[]>((tools, weight, index) => {
@@ -122,7 +154,73 @@ export default class AfcPrintStartDialog extends Mixins(StateMixin, AfcMixin, Fi
     }, [])
   }
 
-  handlePrint () {
+  // Map used tools to loaded lanes with the lowest total cost (see util/afc-auto-map)
+  handleAutoMap() {
+    const file = this.currentFile
+    if (!file || !this.usedTools.length) return
+
+    const isMapped = (lane: string, tool: number) => {
+      const map = this.getAfcLaneObject(lane)?.map
+      return (Array.isArray(map) ? map : [map]).some(t => t?.toLowerCase() === `t${tool}`)
+    }
+
+    const tools: AutoMapTool[] = this.usedTools.map(tool => ({
+      tool,
+      color: file.filament_colors?.[tool],
+      material: file.filament_type?.[tool],
+      weight: file.filament_weights?.[tool]
+    }))
+
+    const lanes: AutoMapLane[] = this.afcLanes
+      .map(lane => ({ lane, info: this.getAfcLaneInfo(lane) }))
+      .filter(({ info }) => info.filamentLoaded)
+      .map(({ lane, info }) => ({
+        lane,
+        color: info.color,
+        material: info.material,
+        weight: info.remainingWeight,
+        current: this.usedTools.reduce<boolean[]>((acc, tool) => {
+          acc[tool] = isMapped(lane, tool)
+          return acc
+        }, [])
+      }))
+
+    if (!lanes.length) {
+      EventBus.$emit(this.$t('app.afc.PrintStartDialog.AutoMapNoLanes').toString(), {
+        type: 'warning'
+      })
+      return
+    }
+
+    const mapping = autoMap(tools, lanes)
+    const unmapped = tools.filter(({ tool }) => !mapping.has(tool)).map(({ tool }) => `T${tool}`)
+
+    const gcode = [...mapping]
+      .filter(([tool, lane]) => !isMapped(lane, tool))
+      .map(
+        ([tool, lane]) =>
+          `SET_MAP LANE=${encodeGcodeParamValue(lane)} MAP=${encodeGcodeParamValue(`T${tool}`)}`
+      )
+
+    if (gcode.length) {
+      this.sendGcode(gcode.join('\n'))
+    }
+
+    if (unmapped.length) {
+      EventBus.$emit(
+        this.$t('app.afc.PrintStartDialog.AutoMapUnmapped', {
+          tools: unmapped.join(', ')
+        }).toString(),
+        { type: 'warning' }
+      )
+    } else if (!gcode.length) {
+      EventBus.$emit(this.$t('app.afc.PrintStartDialog.AutoMapUnchanged').toString(), {
+        type: 'success'
+      })
+    }
+  }
+
+  handlePrint() {
     if (this.filename) {
       SocketActions.printerPrintStart(this.filename)
 
@@ -134,7 +232,7 @@ export default class AfcPrintStartDialog extends Mixins(StateMixin, AfcMixin, Fi
   }
 
   @Watch('open')
-  onOpenChange (val: boolean) {
+  onOpenChange(val: boolean) {
     if (val && this.filename && this.currentFile == null) {
       SocketActions.serverFilesMetadata(this.filename)
     }
