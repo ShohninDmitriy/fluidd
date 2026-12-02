@@ -164,6 +164,8 @@ pnpm run test           # Vitest unit tests
 - `src/components/ui/` components put a kebab-case class named after the component on their main
   element (`AppInlineChart` → `app-inline-chart`), with BEM `__element` classes for inner parts
   (`app-inline-chart__label`). Their scoped styles target these classes, not Vuetify's
+- `<app-icon :loading>` is for standalone icons (list items, menus, cards). Never put it inside a
+  button: use the button's own loading state (`<app-btn :loading>`) instead
 - Any link opening a new tab (`target="_blank"`) **must** also set `rel="noopener noreferrer"` — applies to `<a>`, `<v-btn>`/`<app-btn>` with `:href`, and any HTML strings rendered via `v-safe-html` (e.g. `src/util/html-helpers.ts`)
 - Render plain text as plain text: `<span class="text-pre-wrap">{{ value }}</span>`, on one line, not `v-text` or `v-safe-html` — see `.agents/html-rendering.md`
 - Use `consola` for logging, not `console.log` (configured in `src/setupConsola.ts` — warn in prod, verbose in dev)
@@ -195,7 +197,7 @@ pnpm run test           # Vitest unit tests
 - **PR titles must follow conventional commits** — CI-enforced via `amannn/action-semantic-pull-request` (scope optional)
 - **PR branches** must be off a branch other than `develop` or `master`
 - **Clean develop** preferred: squash and rebase feature branches prior to merge
-- **CHANGELOG visibility**: only `feat`, `fix`, `perf`, `refactor` appear in `CHANGELOG.md` (configured in `.versionrc.json`)
+- **CHANGELOG visibility**: only `feat`, `fix`, `perf`, `refactor`, `i18n` appear in `CHANGELOG.md` (configured in `.versionrc.json`); `i18n` goes in its own "Translations" section
 - CI pipeline, reusable workflows, bundle-size report: see `.agents/ci.md`
 
 ## Common Gotchas
