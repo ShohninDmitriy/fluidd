@@ -331,6 +331,7 @@ import type { AppFileWithMeta } from '@/store/files/types'
 import type { Spool } from '@/store/spoolman/types'
 import type { AppDataTableHeader } from '@/types'
 import getFilePaths from '@/util/get-file-paths'
+import { isMoonrakerNotFoundError } from '@/util/is-socket-error'
 
 type SpoolWithAfcLoadedLane = Spool & {
   afc_loaded_lane?: string
@@ -368,7 +369,9 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
       }
 
       if (this.currentFileName && this.currentFile == null) {
-        SocketActions.serverFilesMetadata(this.currentFileName)
+        SocketActions.serverFilesMetadata(this.currentFileName, {
+          suppressError: isMoonrakerNotFoundError
+        })
       }
 
       if (this.hasDeviceCamera && this.preferDeviceCamera) {
@@ -649,11 +652,7 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
     if (!this.selectedSpoolId) {
       // no spool selected
 
-      const confirmation = await this.$confirm(this.$tc('app.spoolman.msg.no_spool'), {
-        title: this.$tc('app.general.label.confirm'),
-        color: 'card-heading',
-        icon: '$warning'
-      })
+      const confirmation = await this.$confirm(this.$tc('app.spoolman.msg.no_spool'))
 
       if (!confirmation) {
         return
@@ -712,12 +711,7 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
             // filament materials don't match
 
             const confirmation = await this.$confirm(
-              this.$tc('app.spoolman.msg.mismatched_filament'),
-              {
-                title: this.$tc('app.general.label.confirm'),
-                color: 'card-heading',
-                icon: '$warning'
-              }
+              this.$tc('app.spoolman.msg.mismatched_filament')
             )
 
             if (!confirmation) {
@@ -736,14 +730,7 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
         if (!requiredLength) {
           // missing file metadata
 
-          const confirmation = await this.$confirm(
-            this.$tc('app.spoolman.msg.no_required_length'),
-            {
-              title: this.$tc('app.general.label.confirm'),
-              color: 'card-heading',
-              icon: '$warning'
-            }
-          )
+          const confirmation = await this.$confirm(this.$tc('app.spoolman.msg.no_required_length'))
 
           if (!confirmation) {
             return
@@ -752,11 +739,7 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
           if (spool.remaining_length != null && requiredLength >= spool.remaining_length) {
             // not enough filament
 
-            const confirmation = await this.$confirm(this.$tc('app.spoolman.msg.no_filament'), {
-              title: this.$tc('app.general.label.confirm'),
-              color: 'card-heading',
-              icon: '$warning'
-            })
+            const confirmation = await this.$confirm(this.$tc('app.spoolman.msg.no_filament'))
 
             if (!confirmation) {
               return

@@ -83,19 +83,20 @@ export default defineConfig({
     vue(),
     version(),
     yaml(),
-    checker({
-      enableBuild: false,
-      vueTsc: {
-        tsconfigPath: path.resolve(import.meta.dirname, './tsconfig.app.json')
-      },
-      oxlint: true,
-      eslint: {
-        lintCommand: 'eslint .',
-        useFlatConfig: true
-      }
-    }),
+    !process.env.VITEST &&
+      checker({
+        enableBuild: false,
+        vueTsc: {
+          tsconfigPath: path.resolve(import.meta.dirname, './tsconfig.app.json')
+        },
+        oxlint: true,
+        eslint: {
+          lintCommand: 'eslint .',
+          useFlatConfig: true
+        }
+      }),
     Components({
-      dts: true,
+      dts: !process.env.VITEST,
       dirs: ['src/components/common', 'src/components/layout', 'src/components/ui'],
       resolvers: [VuetifyResolver()]
     })
@@ -106,12 +107,12 @@ export default defineConfig({
       scss: {
         silenceDeprecations: ['import', 'global-builtin', 'slash-div', 'if-function'],
         quietDeps: true,
-        additionalData: '@import "@/scss/variables";\n'
+        additionalData: '@use "sass:color";\n@use "sass:map";\n@import "@/scss/variables";\n'
       },
       sass: {
         silenceDeprecations: ['import', 'global-builtin', 'slash-div', 'if-function'],
         quietDeps: true,
-        additionalData: '@import "@/scss/variables.scss"\n'
+        additionalData: '@use "sass:color"\n@use "sass:map"\n@import "@/scss/variables.scss"\n'
       }
     }
   },

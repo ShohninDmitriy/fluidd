@@ -451,11 +451,7 @@ export default class AppBar extends Mixins(StateMixin, ServicesMixin, FilesMixin
 
     const result =
       !confirmOnPowerDeviceChange ||
-      (await this.$confirm(this.$tc('app.general.simple_form.msg.confirm_power_device_toggle'), {
-        title: this.$tc('app.general.label.confirm'),
-        color: 'card-heading',
-        icon: '$error'
-      }))
+      (await this.$confirm(this.$tc('app.general.simple_form.msg.confirm_power_device_toggle')))
 
     if (result) {
       switch (type) {
@@ -511,8 +507,8 @@ export default class AppBar extends Mixins(StateMixin, ServicesMixin, FilesMixin
 
 @include theme(v-app-bar) using ($material) {
   .toolbar-logo {
-    border-right: thin solid map-get($material, 'dividers');
-    background-color: map-get($material, 'cards');
+    border-right: thin solid map.get($material, 'dividers');
+    background-color: map.get($material, 'cards');
   }
 }
 
@@ -541,7 +537,7 @@ export default class AppBar extends Mixins(StateMixin, ServicesMixin, FilesMixin
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  @media #{map-get($display-breakpoints, 'sm-and-up')} {
+  @media #{map.get($display-breakpoints, 'sm-and-up')} {
     font-size: 1.875rem;
   }
 }
